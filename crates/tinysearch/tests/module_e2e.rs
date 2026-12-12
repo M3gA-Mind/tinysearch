@@ -90,11 +90,15 @@ fn stage_artifact(
     Ok(staged_artifact)
 }
 
-/// The library Cargo built for this test run. The test binary sits in the
+/// The library Cargo built with this test binary. The test binary sits in the
 /// profile's `deps/` directory next to the library, or, with newer Cargo
 /// layouts, in its own `build/tinysearch/<hash>/out/` directory while the
-/// library is in a sibling one. The most recently built candidate wins.
-fn built_library(test_dir: &Path) -> Option<PathBuf> {
+/// library is in a sibling one, next to libraries built with other feature
+/// sets. The library is compiled before the test binary that links it, so the
+/// newest candidate not newer than the test binary is the one from its build.
+fn built_library(executable: &Path) -> Option<PathBuf> {
+    let test_dir = executable.parent()?;
+    let linked_at = fs::metadata(executable).ok()?.modified().ok()?;
     let mut candidates = Vec::new();
     for dir in test_dir.ancestors() {
         candidates.push(tinybus::test_support::artifact_path(dir, "tinysearch"));
@@ -107,6 +111,7 @@ fn built_library(test_dir: &Path) -> Option<PathBuf> {
     candidates
         .into_iter()
         .filter_map(|path| Some((fs::metadata(&path).ok()?.modified().ok()?, path)))
+        .filter(|(modified, _)| *modified <= linked_at)
         .max_by_key(|(modified, _)| *modified)
         .map(|(_, path)| path)
 }
@@ -120,7 +125,7 @@ fn staged_test_artifact() -> Result<(tempfile::TempDir, PathBuf), Box<dyn Error>
         let parent = executable
             .parent()
             .ok_or_else(|| io::Error::other("test executable has no parent directory"))?;
-        built_library(parent)
+        built_library(&executable)
             .unwrap_or_else(|| tinybus::test_support::artifact_path(parent, "tinysearch"))
     };
     if !artifact.is_file() {

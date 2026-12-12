@@ -112,12 +112,15 @@ fn built_library(test_dir: &Path) -> io::Result<PathBuf> {
     match found.len() {
         0 => Err(io::Error::new(
             io::ErrorKind::NotFound,
-            format!("TinySearch cdylib artifact not found at {}", beside.display()),
+            format!(
+                "TinySearch cdylib artifact not found at {}",
+                beside.display()
+            ),
         )),
         1 => Ok(found.remove(0)),
         _ => Err(io::Error::other(format!(
-            "several TinySearch cdylib builds under {}; set TINYSEARCH_TEST_MODULE to the one \
-             to test, or run `cargo clean -p tinysearch` first",
+            "several TinySearch cdylib builds under {}; run `cargo clean -p tinysearch` first, \
+             or set TINYSEARCH_TEST_MODULE to the library in an extracted module archive",
             builds.display()
         ))),
     }

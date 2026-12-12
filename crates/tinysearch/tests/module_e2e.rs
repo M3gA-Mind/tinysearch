@@ -90,22 +90,37 @@ fn stage_artifact(
     Ok(staged_artifact)
 }
 
+/// The library Cargo built for this test run. The test binary sits in the
+/// profile's `deps/` directory next to the library, or, with newer Cargo
+/// layouts, in its own `build/tinysearch/<hash>/out/` directory while the
+/// library is in a sibling one. The most recently built candidate wins.
+fn built_library(test_dir: &Path) -> Option<PathBuf> {
+    let mut candidates = Vec::new();
+    for dir in test_dir.ancestors() {
+        candidates.push(tinybus::test_support::artifact_path(dir, "tinysearch"));
+        if let Ok(builds) = fs::read_dir(dir.join("build").join("tinysearch")) {
+            candidates.extend(builds.flatten().map(|build| {
+                tinybus::test_support::artifact_path(build.path().join("out"), "tinysearch")
+            }));
+        }
+    }
+    candidates
+        .into_iter()
+        .filter_map(|path| Some((fs::metadata(&path).ok()?.modified().ok()?, path)))
+        .max_by_key(|(modified, _)| *modified)
+        .map(|(_, path)| path)
+}
+
 fn staged_test_artifact() -> Result<(tempfile::TempDir, PathBuf), Box<dyn Error>> {
     let archive_artifact = std::env::var_os("TINYSEARCH_TEST_MODULE").map(PathBuf::from);
     let artifact = if let Some(artifact) = archive_artifact.as_ref() {
         artifact.clone()
     } else {
-        // The test binary sits in the profile's `deps/` directory, or deeper
-        // under `build/` with newer Cargo layouts. The nearest ancestor holding
-        // the library is the one Cargo built for this profile.
         let executable = std::env::current_exe()?;
         let parent = executable
             .parent()
             .ok_or_else(|| io::Error::other("test executable has no parent directory"))?;
-        parent
-            .ancestors()
-            .map(|dir| tinybus::test_support::artifact_path(dir, "tinysearch"))
-            .find(|candidate| candidate.is_file())
+        built_library(parent)
             .unwrap_or_else(|| tinybus::test_support::artifact_path(parent, "tinysearch"))
     };
     if !artifact.is_file() {

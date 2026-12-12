@@ -95,11 +95,18 @@ fn staged_test_artifact() -> Result<(tempfile::TempDir, PathBuf), Box<dyn Error>
     let artifact = if let Some(artifact) = archive_artifact.as_ref() {
         artifact.clone()
     } else {
+        // The test binary sits in the profile's `deps/` directory, or deeper
+        // under `build/` with newer Cargo layouts. The nearest ancestor holding
+        // the library is the one Cargo built for this profile.
         let executable = std::env::current_exe()?;
-        let target_dir = executable
+        let parent = executable
             .parent()
             .ok_or_else(|| io::Error::other("test executable has no parent directory"))?;
-        tinybus::test_support::artifact_path(target_dir, "tinysearch")
+        parent
+            .ancestors()
+            .map(|dir| tinybus::test_support::artifact_path(dir, "tinysearch"))
+            .find(|candidate| candidate.is_file())
+            .unwrap_or_else(|| tinybus::test_support::artifact_path(parent, "tinysearch"))
     };
     if !artifact.is_file() {
         return Err(io::Error::new(
